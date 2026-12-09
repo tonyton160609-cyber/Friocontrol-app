@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+ <meta name="theme-color" content="#0a0b11">
+ <meta name="description" content="Controle de estoque de refrigerados">
+ <link rel="manifest" href="manifest.webmanifest">
+ <link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>FrioControl</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{color-scheme:dark;--line:#262a3d;--sub:#97a0b8;--pur:#7c5cff;--lil:#a996ff}
+*{box-sizing:border-box}
+body{margin:0;background:#0a0b11;color:#fff;font:16px Roboto,system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:14px}
+section,header,.stat{background:#13151d;border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+h1,h2,h3{margin:0} h1{font-size:22px} h2{font-size:19px} h3{font-size:17px}
+small{color:var(--sub);font-size:14px}
+.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.between{justify-content:space-between;flex-wrap:nowrap;align-items:flex-start;margin:0}
+.logo{width:48px;height:48px;border-radius:14px;background:var(--pur);display:grid;place-items:center;font-size:24px}
+button,input{font:inherit;color:#fff;background:#0e1018;border:1px solid var(--line);border-radius:12px;padding:12px}
+button{background:#1b1e29;font-weight:600;font-size:14px;cursor:pointer}
+input{width:100%;margin-top:6px}
+label{display:block;margin-top:12px;font-size:14px;font-weight:600}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+.soft{background:#25204a;color:#cbbcff;border-color:#4a3d99}
+.pri,.on{background:var(--pur);border-color:var(--pur)}
+.danger{background:#3a1c25;color:#ffa0a0;border-color:#7d2c38}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.stat{margin:0} .stat b{display:block;font-size:30px;margin-top:6px}
+#chips button{border-radius:30px;color:var(--sub)} #chips button.on{color:#fff}
+article{border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px;background:#1a1d28}
+article.red{background:#2a1a22;border-color:#7d2c38} article.yel{background:#2a231b;border-color:#80601e}
+.tag{white-space:nowrap;font-size:13px;font-weight:700;padding:6px 12px;border-radius:20px;background:#17352f;color:#6ee7b7}
+.red .tag{background:#4a222b;color:#ffa0a0} .yel .tag{background:#4d3b17;color:#ffe08a}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);background:#0e1018;border-radius:14px;padding:12px;margin-top:12px}
+.nums b{display:block;margin-top:6px}
+dialog{background:#13151d;color:#fff;border:1px solid var(--line);border-radius:16px;width:min(94vw,480px)}
+#fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:60px;height:60px;border-radius:50%;padding:0;font-size:32px;box-shadow:0 6px 18px #0009}
+main{padding-bottom:96px}
+.sel{width:100%;display:flex;justify-content:space-between;margin-top:6px}
+#originList{display:grid;gap:6px;margin-top:6px} #originList button{text-align:left}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="flex between" style="justify-content:flex-start;align-items:center"><div class="logo">❄️</div><div><h1>FrioControl</h1><small>Estoque de refrigerados</small></div></div>
+  <div class="flex"><button class="soft" id="scan">📷 Bipar</button><button id="catalog">📦 Catálogo</button><button id="report">📋 Relatório</button></div>
+</header>
+<div class="stats" id="stats"></div>
+<section>
+  <h2>Lotes em Controle</h2>
+  <input id="q" placeholder="Buscar produto ou EAN...">
+  <div class="flex" id="chips"><button class="on" data-f="">Todos</button><button data-f="red">Vencidos / Hoje</button><button data-f="yel">Vencendo (≤ 5d)</button><button data-f="grn">Dentro do Prazo</button></div>
+  <div id="list"></div>
+</section>
+<div class="flex"><button id="export">Exportar JSON</button><button id="import">Importar JSON</button></div>
+<input id="file" type="file" accept=".json" hidden>
+</main>
+
+<dialog id="lotDlg">
+  <div class="flex between"><h2>Novo Lote de Refrigerados</h2><span class="tag soft" id="stepTag"></span></div>
+  <form id="lot" novalidate>
+    <fieldset>
+      <label>Produto *<input name="name" placeholder="Ex.: Leite Integral 1L" required></label>
+      <label>Data de Validade *<input name="date" type="date" required></label>
+      <label>Origem</label>
+      <button type="button" class="sel" id="originBtn"><span id="originTxt">Nenhuma fonte selecionada</span><span>▾</span></button>
+      <div id="originList" hidden></div><input type="hidden" name="origin">
+      <label>Código de Barras (EAN) *<input name="ean" inputmode="numeric" pattern="\d{6,14}" required></label>
+    </fieldset>
+    <fieldset>
+      <label>Caixas recebidas *<input name="boxes" type="number" inputmode="numeric" min="0" required></label>
+      <label>Unidades por caixa *<input name="per" type="number" inputmode="numeric" min="1" required></label>
+      <label>Unidades avulsas (opcional)<input name="loose" type="number" inputmode="numeric" min="0" placeholder="Ex.: 3"></label>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="yday" style="width:auto;margin:0"> Chegou ontem</label>
+    </fieldset>
+    <fieldset>
+      <label>Já na exposição (unidades) *<input name="exp" type="number" inputmode="numeric" min="0" value="0" required></label>
+      <p><small id="summary"></small></p>
+    </fieldset>
+    <div class="flex" style="justify-content:space-between"><button type="button" class="soft" id="camForm">📷 Ler Código com Câmera</button><button type="button" id="back">Voltar</button><button class="pri" id="next"></button></div>
+  </form>
+  <div class="flex"><button type="button" id="closeLot">Cancelar</button></div>
+</dialog>
+
+<button id="fab" class="pri" aria-label="Adicionar produto">+</button>
+
+<dialog id="catDlg"><h2>Catálogo</h2><div id="catList"></div><div class="flex"><button id="catClose">Fechar</button></div></dialog>
+
+<dialog id="scanner">
+  <div id="reader"></div>
+  <p><button type="button" class="soft" id="photoBtn">📸 Tirar foto do código</button></p>
+  <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+  <label>Ou digite o código<input id="manual" inputmode="numeric"></label>
+  <div class="row"><button id="cancelScan">Cancelar</button><button class="pri" id="useCode">Usar código</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const f = $('lot').elements;
+let lots = [], products = {}, sources = [], cam;
+const BASE = ["Gallucci","Carolina","Mbrf","Outra loja"];
+try{
+  const d = JSON.parse(localStorage.getItem('friocontrol')) || {};
+  lots = d.lots || []; products = d.products || {}; sources = d.sources || [];
+}catch{}
+function save(){
+  try{ localStorage.setItem('friocontrol', JSON.stringify({lots,products,sources})); }
+  catch{ alert('Este navegador não está salvando os dados. Exporte o JSON antes de fechar.'); }
+  render();
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const fail = e => alert('Não foi possível concluir: ' + e.message);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const total = l => l.boxes * l.per + (l.loose || 0);
+const stored = l => total(l) - l.exp;
+function iso(off){ const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+const info = l => [l.origin, l.arrived && (l.arrived === iso(-1) ? 'Chegou ontem' : l.arrived === iso(0) ? 'Chegou hoje' : 'Chegou em ' + br(l.arrived))].filter(Boolean).map(esc).join(' · ');
+function days(d){
+  const today = new Date(); today.setHours(0,0,0,0);
+  return Math.round((new Date(d+'T00:00') - today) / 864e5);
+}
+const status = l => days(l.date) <= 0 ? 'red' : days(l.date) <= 5 ? 'yel' : 'grn';
+const when = l => { const n = days(l.date); return n < 0 ? 'Vencido' : n === 0 ? 'Vence hoje' : `Vence em ${n} dia(s)`; };
+const br = d => d.split('-').reverse().join('/');
+
+// Lista
+let st = '', step = 0;
+function render(){
+  const q = $('q').value.toLowerCase();
+  const sum = fn => lots.reduce((t,l) => t + fn(l), 0);
+  $('stats').innerHTML = [['Total em Lotes',sum(total),'#fff'],['Na Exposição',sum(l => l.exp),'var(--lil)'],['Vencendo (≤ 5d)',sum(l => +(status(l)==='yel')),'#fbbf24'],['Vencidos / Hoje',sum(l => +(status(l)==='red')),'#f87171']]
+    .map(([t,n,c]) => `<div class="stat"><small>${t}</small><b style="color:${c}">${n}</b></div>`).join('');
+  const view = lots.filter(l => (!st || status(l) === st) && `${l.name} ${l.ean} ${l.origin || ''}`.toLowerCase().includes(q))
+    .sort((a,b) => a.date.localeCompare(b.date));
+  $('list').innerHTML = view.map(l => { const n = days(l.date); return `
+    <article class="${status(l)}" data-id="${esc(l.id)}">
+      <div class="flex between"><h3>${esc(l.name)}</h3><span class="tag">${n < 0 ? 'Vencido' : n === 0 ? 'Vence hoje' : n <= 5 ? `Vence em ${n}d` : `${n}d restantes`}</span></div>
+      <small>Validade: <b>${br(l.date)}</b> · ${l.boxes} cx (${l.per} un/cx)${l.loose ? ` + ${l.loose} avulsas` : ''}</small><br><small>${info(l)}</small>
+      <div class="nums"><div><small>Na Exposição</small><b style="color:var(--lil)">${l.exp} un</b></div><div><small>Guardado</small><b style="color:#34d399">${Math.floor(stored(l)/l.per)}cx/${stored(l)}un</b></div><div><small>Total do Lote</small><b>${total(l)} un</b></div></div>
+      <div class="flex"><button data-a="one">+ Repor 1 un</button><button data-a="box">+ Repor 1 Cx</button></div>
+      <div class="flex" style="justify-content:space-between"><button data-a="sell">- Baixa 1 Exposto</button><button class="danger" data-a="del">Excluir</button></div>
+    </article>`; }).join('') || '<p><small>Nenhum lote aqui.</small></p>';
+}
+$('q').oninput = render;
+$('chips').onclick = e => {
+  if(!e.target.dataset.f && e.target.dataset.f !== '') return;
+  st = e.target.dataset.f;
+  [...$('chips').children].forEach(b => b.classList.toggle('on', b === e.target));
+  render();
+};
+
+$('list').onclick = e => {
+  const a = e.target.dataset.a; if(!a) return;
+  const l = lots.find(x => x.id === e.target.closest('article').dataset.id);
+  if(a === 'del'){
+    if(!confirm(`Excluir o lote de ${l.name}?`)) return;
+    lots = lots.filter(x => x !== l);
+  } else if(a === 'sell'){
+    if(l.exp <= 0) return;
+    l.exp--;
+  } else l.exp += Math.max(0, Math.min(a === 'box' ? l.per : 1, stored(l)));
+  save();
+};
+
+// Leitura de código e cadastro
+function fill(){
+  const p = products[f.ean.value.trim()];
+  if(p){ f.namedItem('name').value = p.name; f.per.value = p.per; }
+}
+f.ean.onchange = fill;
+const sets = $('lot').querySelectorAll('fieldset');
+function go(n){
+  step = n;
+  sets.forEach((x,i) => x.hidden = i !== n);
+  $('stepTag').textContent = `Passo ${n+1} de 3`;
+  $('back').hidden = n === 0; $('camForm').hidden = n !== 0;
+  $('next').textContent = n === 2 ? 'Salvar Lote' : 'Próximo →';
+  $('summary').textContent = `Total do lote: ${(+f.boxes.value||0) * (+f.per.value||0) + (+f.loose.value||0)} un`;
+}
+function setCode(code){
+  if(!$('lotDlg').open) resetForm();
+  go(0); f.ean.value = code; fill();
+  if(!$('lotDlg').open) $('lotDlg').showModal();
+}
+function resetForm(){ $('lot').reset(); setOrigin(''); go(0); }
+function setOrigin(v){ f.origin.value = v; $('originTxt').textContent = v || 'Nenhuma fonte selecionada'; $('originList').hidden = true; }
+$('originBtn').onclick = () => {
+  $('originList').innerHTML = [...BASE,...sources].map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('') + '<button type="button" class="soft" data-o="+">+ Adicionar nova fonte</button>';
+  $('originList').hidden = !$('originList').hidden;
+};
+$('originList').onclick = e => {
+  const o = e.target.dataset.o; if(o === undefined) return;
+  if(o !== '+') return setOrigin(o);
+  const n = (prompt('Nome da nova fonte:') || '').trim().slice(0,40); if(!n) return;
+  const ex = [...BASE,...sources].find(x => x.toLowerCase() === n.toLowerCase());
+  if(!ex){ sources.push(n); save(); }
+  setOrigin(ex || n);
+};
+$('fab').onclick = () => { resetForm(); startScan(); };
+$('closeLot').onclick = () => $('lotDlg').close();
+$('back').onclick = () => go(step - 1);
+$('catalog').onclick = () => {
+  $('catList').innerHTML = Object.entries(products).map(([ean,p]) => `<p>${esc(p.name)}<br><small>${esc(ean)} · ${esc(p.per)} un/cx</small></p>`).join('') || '<p><small>Produtos salvos com código de barras aparecem aqui.</small></p>';
+  $('catDlg').showModal();
+};
+$('catClose').onclick = () => $('catDlg').close();
+
+async function stopCam(){
+  const c = cam; cam = null;
+  if(c) try{ await c.stop(); c.clear(); }catch{}
+}
+const startScan = async () => {
+  $('manual').value = ''; $('reader').innerHTML = ''; $('scanner').showModal();
+  try{
+    const F = Html5QrcodeSupportedFormats;
+    cam = new Html5Qrcode('reader',{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A]});
+    await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:120}}, code => {
+      if(!$('scanner').open) return;
+      $('scanner').close(); setCode(code);
+    });
+    if(!$('scanner').open) stopCam();
+  }catch{ cam = null; $('reader').textContent = window.isSecureContext ? 'Não consegui abrir a câmera. Permita o acesso a ela, ou digite o código abaixo.' : 'A câmera ao vivo só abre com o arquivo hospedado em https. Tire uma foto do código ou digite abaixo.'; }
+};
+$('scan').onclick = $('camForm').onclick = startScan;
+$('scanner').onclose = stopCam;
+$('photoBtn').onclick = () => $('photo').click();
+$('photo').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if(!file) return;
+  await stopCam();
+  try{
+    const F = Html5QrcodeSupportedFormats;
+    const code = await new Html5Qrcode('reader',{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A]}).scanFile(file,false);
+    $('scanner').close(); setCode(code);
+  }catch{ alert('Não consegui ler o código. Tire a foto de perto, com boa luz, ou digite o número.'); }
+};
+$('cancelScan').onclick = () => $('scanner').close();
+$('useCode').onclick = () => { const c = $('manual').value.trim(); $('scanner').close(); setCode(c); };
+
+$('lot').onsubmit = e => {
+  e.preventDefault();
+  if(![...sets[step].querySelectorAll('input')].every(i => i.reportValidity())) return;
+  if(step < 2) return go(step + 1);
+  const d = Object.fromEntries(new FormData(e.target));
+  ['boxes','per','exp','loose'].forEach(k => d[k] = Number(d[k]));
+  d.arrived = iso(d.yday ? -1 : 0); delete d.yday;
+  d.ean = d.ean.trim(); d.out = 0;
+  if(d.ean && !/^\d{6,14}$/.test(d.ean)) return alert('O código deve ter de 6 a 14 números.');
+  if(total(d) < 1) return alert('Informe ao menos 1 unidade.');
+  if(d.exp > total(d)) return alert('A exposição não pode passar do total do lote.');
+  lots.push({...d, id:newId()});
+  if(d.ean) products[d.ean] = {name:d.name, per:d.per};
+  save();
+  resetForm(); $('lotDlg').close();
+};
+
+// Relatório e backup
+$('report').onclick = async () => {
+  const sorted = [...lots].sort((a,b) => a.date.localeCompare(b.date));
+  const text = '*FrioControl — ' + new Date().toLocaleDateString('pt-BR') + '*\n\n' + sorted.map(l =>
+    `${{red:'🔴',yel:'🟡',grn:'🟢'}[status(l)]} *${l.name}*${l.origin ? ' (' + l.origin + ')' : ''}\n${when(l)} (${br(l.date)})\nExposto: ${l.exp} | Guardado: ${stored(l)}`).join('\n\n');
+  try{ await navigator.clipboard.writeText(text); alert('Relatório copiado. Cole no WhatsApp.'); }
+  catch{ prompt('Copie o relatório:', text); }
+};
+$('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({lots,products,sources},null,2)],{type:'application/json'}));
+  a.download = 'friocontrol-backup.json'; a.click();
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  try{
+    const data = JSON.parse(await e.target.files[0].text());
+    const ok = l => l.id && l.name && /^\d{4}-\d\d-\d\d$/.test(l.date) && [l.boxes,l.per,l.exp,l.out||0].every(Number.isInteger);
+    if(!Array.isArray(data.lots) || !data.lots.every(ok)) throw new Error('arquivo de backup inválido');
+    const merged = new Map([...lots, ...data.lots].map(l => [l.id, {...l, ean:l.ean||'', place:l.place||''}]));
+    lots = [...merged.values()];
+    Object.assign(products, data.products || {});
+    sources = [...new Set([...sources, ...(data.sources || []), ...data.lots.map(l => l.origin)])].filter(x => typeof x === 'string' && x && !BASE.includes(x));
+    save();
+    alert('Backup importado.');
+  }catch(err){ fail(err); }
+  e.target.value = '';
+};
+go(0);
+render();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(err =>
+      console.error("Falha ao registrar o modo offline:", err)
+    );
+  });
+}
+</script>
+</body>
+</html>

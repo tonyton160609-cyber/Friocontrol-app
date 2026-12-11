@@ -132,20 +132,28 @@ function showMessage(message, error=false){
 }
 async function loadCloudState(){
   if(!supabaseClient || !currentUser) return;
-  const {data,error} = await supabaseClient.from('app_state').select('payload').eq('user_id',currentUser.id).maybeSingle();
+  const request = supabaseClient.from('app_state').select('payload').eq('user_id',currentUser.id).maybeSingle();
+  const {data,error} = await Promise.race([
+    request,
+    new Promise((_,reject) => setTimeout(() => reject(new Error('A conexão com o banco está demorando. Verifique sua internet e tente novamente.')),12000))
+  ]);
   if(error) throw error;
   if(data && data.payload){
     lots = Array.isArray(data.payload.lots) ? data.payload.lots : [];
     products = data.payload.products || {};
     sources = data.payload.sources || [];
+    cacheState();
+    render();
   }else{
     try{
       const cached = JSON.parse(localStorage.getItem('friocontrol')) || {};
       lots = cached.lots || []; products = cached.products || {}; sources = cached.sources || [];
     }catch{ lots=[]; products={}; sources=[]; }
-    await saveCloudState(false);
+    cacheState();
+    render();
+    // Não segura a entrada do usuário esperando a criação do primeiro registro.
+    saveCloudState(false).catch(err => console.warn('Sincronização inicial pendente:',err));
   }
-  cacheState(); render();
 }
 async function saveCloudState(showError=true){
   cacheState();
@@ -338,13 +346,26 @@ render();
 $('authForm').onsubmit = async e => {
   e.preventDefault();
   if(!supabaseClient){ showMessage('O arquivo ainda não foi configurado com a URL e a Publishable Key do seu projeto.',true); return; }
-  $('authSubmit').disabled = true; showMessage('Entrando...');
-  const {data,error} = await supabaseClient.auth.signInWithPassword({email:$('authEmail').value.trim(),password:$('authPassword').value});
-  $('authSubmit').disabled = false;
-  if(error){ showMessage('Falha no login: '+error.message,true); return; }
-  currentUser = data.user;
-  try{ await loadCloudState(); $('authPanel').hidden=true; $('appContent').hidden=false; $('logout').hidden=false; }
-  catch(err){ showMessage('Login realizado, mas não consegui carregar os dados: '+err.message,true); }
+  $('authSubmit').disabled = true;
+  showMessage('Validando seu acesso...');
+  try{
+    const result = await Promise.race([
+      supabaseClient.auth.signInWithPassword({email:$('authEmail').value.trim(),password:$('authPassword').value}),
+      new Promise((_,reject) => setTimeout(() => reject(new Error('O Supabase não respondeu em 15 segundos. Confira sua conexão e a URL do projeto.')),15000))
+    ]);
+    const {data,error} = result;
+    if(error) throw error;
+    currentUser = data.user;
+    showMessage('Acesso confirmado. Carregando seu estoque...');
+    await loadCloudState();
+    $('authPanel').hidden=true;
+    $('appContent').hidden=false;
+    $('logout').hidden=false;
+  }catch(err){
+    showMessage('Não foi possível entrar: '+(err.message || 'Erro inesperado.'),true);
+  }finally{
+    $('authSubmit').disabled = false;
+  }
 };
 $('logout').onclick = async () => {
   if(supabaseClient) await supabaseClient.auth.signOut();

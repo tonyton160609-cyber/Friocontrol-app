@@ -1,65 +1,42 @@
-const CACHE_NAME = "friocontrol-pwa-v1";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./manifest.webmanifest",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png"
-];
+const CACHE = 'friocontrol-v1';
+const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
-self.addEventListener("install", event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
-  );
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
 
-self.addEventListener("activate", event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(
-        keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
-      ))
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
-self.addEventListener("fetch", event => {
-  const request = event.request;
-  if (request.method !== "GET") return;
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.hostname.endsWith('supabase.co')) return; // dados sempre direto do banco
 
-  const url = new URL(request.url);
-
-  // Keep the app's own files available offline.
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then(cached => {
-        const network = fetch(request).then(response => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-          }
-          return response;
-        }).catch(() => cached);
-        return cached || network;
-      })
+  // Página: tenta a rede primeiro (pega atualizações) e cai no cache se estiver offline
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req).then(res => {
+        caches.open(CACHE).then(c => c.put('./index.html', res.clone()));
+        return res;
+      }).catch(() => caches.match('./index.html'))
     );
     return;
   }
 
-  // Cache the barcode library after its first successful load.
-  if (url.hostname === "cdnjs.cloudflare.com") {
-    event.respondWith(
-      caches.match(request).then(cached =>
-        cached || fetch(request).then(response => {
-          if (response && (response.ok || response.type === "opaque")) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-          }
-          return response;
-        })
-      )
-    );
-  }
+  // Demais arquivos (ícones, bibliotecas): cache primeiro, atualiza em segundo plano
+  e.respondWith(
+    caches.match(req).then(hit => {
+      const net = fetch(req).then(res => {
+        if (res && (res.ok || res.type === 'opaque')) caches.open(CACHE).then(c => c.put(req, res.clone()));
+        return res;
+      }).catch(() => hit);
+      return hit || net;
+    })
+  );
 });

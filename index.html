@@ -53,14 +53,14 @@ main{padding-bottom:96px}
   <form id="authForm">
     <label>E-mail<input id="authEmail" type="email" autocomplete="username" required></label>
     <label>Senha<input id="authPassword" type="password" autocomplete="current-password" required></label>
-    <div class="flex"><button class="pri" type="submit" id="authSubmit">Entrar</button><button type="button" id="logout" hidden>Sair</button></div>
+    <div class="flex"><button class="pri" type="submit" id="authSubmit">Entrar</button></div>
     <p id="authMessage"><small>Configure as credenciais do Supabase no arquivo para ativar o acesso.</small></p>
   </form>
 </section>
 <div id="appContent" hidden>
 <header>
   <div class="flex between" style="justify-content:flex-start;align-items:center"><div class="logo">❄️</div><div><h1>FrioControl</h1><small>Estoque de refrigerados</small></div></div>
-  <div class="flex"><button class="soft" id="scan">📷 Bipar</button><button id="catalog">📦 Catálogo</button><button id="report">📋 Relatório</button></div>
+  <div class="flex"><button class="soft" id="scan">📷 Bipar</button><button id="catalog">📦 Catálogo</button><button id="report">📋 Relatório</button><button class="danger" id="logout">🚪 Sair</button></div>
 </header>
 <div class="stats" id="stats"></div>
 <section>
